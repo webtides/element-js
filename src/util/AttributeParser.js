@@ -7,17 +7,43 @@ export function isObjectLike(value) {
     return typeof value == 'object' && value !== null;
 }
 
+const NUMBER_PATTERN = /^-?(0|0\.\d+|[1-9]\d*(\.\d+)?)$/;
+const JSON_NUMBER_PATTERN = /^-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?$/;
+
+/**
+ * Parses a value as JSON without throwing for values that cannot be JSON.
+ * `JSON.parse` only runs where the first character can open a JSON value,
+ * and a leading number is only parsed when the whole value is a JSON number,
+ * so plain-text values never throw a `SyntaxError`.
+ * Returns `undefined` when the value is not JSON or parses to a falsy value.
+ * @param {any} value
+ * @returns {any}
+ */
+function tryParseJSON(value) {
+    const text = String(value);
+    const trimmed = text.trimStart();
+    const first = trimmed[0];
+    if (first === '{' || first === '[' || first === '"') {
+        try {
+            return JSON.parse(text) || undefined;
+        } catch (e) {
+            return undefined;
+        }
+    }
+    if (first === '-' || (first >= '0' && first <= '9')) {
+        if (!JSON_NUMBER_PATTERN.test(trimmed)) return undefined;
+        return parseFloat(trimmed) || undefined;
+    }
+    return undefined;
+}
+
 /**
  * Tests if a value can be parsed as JSON
  * @param {any} value
  * @returns {boolean}
  */
 export function isJSON(value) {
-    try {
-        return JSON.parse(value) && !!value;
-    } catch (e) {
-        return false;
-    }
+    return tryParseJSON(value) !== undefined;
 }
 
 /**
@@ -56,7 +82,7 @@ export function isString(value) {
  * @returns {boolean}
  */
 export function isNumber(value) {
-    return new RegExp('^-?(0|0\\.\\d+|[1-9]\\d*(\\.\\d+)?)$').test(value);
+    return NUMBER_PATTERN.test(value);
 }
 
 /**
@@ -97,9 +123,12 @@ export function parseAttribute(value, options = {}) {
     // default parse
     let parsedValue = value;
 
-    if (isJSON(value)) parsedValue = JSON.parse(value);
-    else if (isBoolean(value)) parsedValue = parseBoolean(value);
+    if (isBoolean(value)) parsedValue = parseBoolean(value);
     else if (isNumber(value)) parsedValue = parseFloat(value);
+    else {
+        const parsedJSON = tryParseJSON(value);
+        if (parsedJSON !== undefined) parsedValue = parsedJSON;
+    }
 
     return parsedValue;
 }
